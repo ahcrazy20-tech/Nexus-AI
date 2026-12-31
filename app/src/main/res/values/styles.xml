@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.NexusAI" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#10151E</item>
+        <item name="android:navigationBarColor">#10151E</item>
+    </style>
+</resources>

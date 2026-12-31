@@ -10,3 +10,13 @@ Gemma 4 model license on publisher cards: Apache-2.0.
 Initial adapter CPU only, 4096 context tokens and max 768 output tokens. Thinking option requests the engine's reasoning mode; only final answer text is shown. No model-generated tool execution. Chat history retained in ViewModel; durable conversation storage is not implemented yet. Reinitializes engine every turn to bound resource residence; optimize after real device measurements. Available memory preflight is conservative, not a guarantee against OOM.
 
 Verification needed: compile and lint; E2B and E4B download with known hash; airplane-mode Arabic/English chat, cancel, rotation and memory pressure on ARM64; measure CPU/GPU time and peak PSS. No claims about measured performance or tested model compatibility yet.
+
+## On-device smoke test
+
+Build both APKs with `gradle :app:assembleDebug :app:assembleDebugAndroidTest`. Install both APKs on the same Android device with matching debug signing. In Nexus AI, download E2B and wait until verified; then switch on airplane mode and run from the connected development PC:
+
+```sh
+adb shell am instrument -w -e class com.ahcrazy.nexusai.LocalModelSmokeTest -e modelId gemma4-e2b com.ahcrazy.nexusai.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Repeat with `gemma4-e4b`; also inspect available RAM and capture the peak PSS during generation. A skipped test (no modelId) is not proof of inference. Debug signing keys should not be relied on for production updates.

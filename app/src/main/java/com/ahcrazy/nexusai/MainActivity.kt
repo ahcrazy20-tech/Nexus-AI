@@ -90,7 +90,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
             when (screen) {
                 0 -> {
                     chatPanel(context, chat, models.filter { it.url.substringBefore('?').endsWith(".litertlm") &&
-                        files.complete(it.id).exists() && files.complete(it.id).length() == it.bytes }) { screen = 1 }
+                        files.complete(it).exists() && files.complete(it).length() == it.bytes }) { screen = 1 }
                 }
                 1 -> {
                     item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -149,7 +149,7 @@ private fun ModelCard(spec: ModelSpec, work: WorkManager, files: ModelFiles, onS
     val infos by flow.collectAsState(initial = emptyList())
     val active = infos.firstOrNull { !it.state.isFinished }
     val last = active ?: infos.firstOrNull()
-    val installed = files.complete(spec.id).exists() && files.complete(spec.id).length() == spec.bytes
+    val installed = files.complete(spec).exists() && files.complete(spec).length() == spec.bytes
     val bytes = last?.progress?.getLong("downloaded", 0) ?: 0
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

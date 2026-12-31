@@ -34,7 +34,7 @@ object LocalChat {
         withContext(Dispatchers.IO) {
             require(prompt.isNotBlank() && prompt.length <= 6000) { "Prompt must contain 1–6000 characters" }
             require(spec.url.substringBefore('?').endsWith(".litertlm")) { "Select a LiteRT-LM model" }
-            val model = ModelFiles(context).complete(spec.id)
+            val model = ModelFiles(context).complete(spec)
             require(model.isFile && model.length() == spec.bytes) { "Download the model first" }
             val am = context.getSystemService(ActivityManager::class.java)
             val mem = ActivityManager.MemoryInfo().also(am::getMemoryInfo)
@@ -42,7 +42,8 @@ object LocalChat {
                 "Not enough available RAM. Close other apps or use a smaller model."
             }
             onStatus("Checking model integrity…")
-            require(sha256(model).equals(spec.sha256, true)) { "Model checksum mismatch" }
+            val checkContext = coroutineContext
+            require(sha256(model) { checkContext.ensureActive() }.equals(spec.sha256, true)) { "Model checksum mismatch" }
             coroutineContext.ensureActive()
             onStatus("Loading local AI…")
             val engine = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(),

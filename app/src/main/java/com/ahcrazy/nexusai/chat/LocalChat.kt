@@ -1,0 +1,93 @@
+package com.ahcrazy.nexusai.chat
+
+import android.app.ActivityManager
+import android.content.Context
+import com.ahcrazy.nexusai.model.ModelFiles
+import com.ahcrazy.nexusai.model.ModelSpec
+import com.ahcrazy.nexusai.model.sha256
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.ThinkingConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.Channel
+import kotlin.coroutines.coroutineContext
+
+data class ChatTurn(val user: String, val answer: String)
+
+/** Every engine is closed before another turn can initialize a second heavy model. */
+object LocalChat {
+    private val engineGate = Mutex()
+
+    suspend fun generate(
+        context: Context, spec: ModelSpec, history: List<ChatTurn>, prompt: String,
+        thinking: Boolean, onStatus: suspend (String) -> Unit, onText: suspend (String) -> Unit
+    ) = engineGate.withLock {
+        withContext(Dispatchers.IO) {
+            require(prompt.isNotBlank() && prompt.length <= 6000) { "Prompt must contain 1–6000 characters" }
+            require(spec.url.substringBefore('?').endsWith(".litertlm")) { "Select a LiteRT-LM model" }
+            val model = ModelFiles(context).complete(spec.id)
+            require(model.isFile && model.length() == spec.bytes) { "Download the model first" }
+            val am = context.getSystemService(ActivityManager::class.java)
+            val mem = ActivityManager.MemoryInfo().also(am::getMemoryInfo)
+            require(!mem.lowMemory && mem.availMem >= spec.bytes + 1536L * 1024 * 1024) {
+                "Not enough available RAM. Close other apps or use a smaller model."
+            }
+            onStatus("Checking model integrity…")
+            require(sha256(model).equals(spec.sha256, true)) { "Model checksum mismatch" }
+            coroutineContext.ensureActive()
+            onStatus("Loading local AI…")
+            val engine = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(),
+                maxNumTokens = 4096, cacheDir = context.cacheDir.absolutePath))
+            var chat: Conversation? = null
+            try {
+                engine.initialize()
+                coroutineContext.ensureActive()
+                val messages = boundedHistory(history).flatMap {
+                    listOf(Message.user(it.user), Message.model(it.answer))
+                }
+                val conversation = engine.createConversation(ConversationConfig(
+                    initialMessages = messages, automaticToolCalling = false, maxOutputToken = 768,
+                    thinkingConfig = ThinkingConfig(enableThinking = thinking, thinkingTokenBudget = if (thinking) 512 else -1)
+                ))
+                chat = conversation
+                onStatus("Generating offline…")
+                var finish: String? = null
+                conversation.sendMessageStream(prompt).buffer(Channel.UNLIMITED).collect { chunk ->
+                    if (chunk.toolCalls.isNotEmpty()) error("Local tools are not enabled")
+                    val text = chunk.contents.toString()
+                    if (text.isNotEmpty()) onText(text)
+                    if (chunk.finishReason != null) finish = chunk.finishReason
+                }
+                if (finish == "max_tokens") onStatus("Context limit reached; start a new chat if needed.")
+            } finally {
+                // Cancel any native work before disposing the owning conversation and engine.
+                try {
+                    chat?.let {
+                        runCatching { it.cancelProcess() }
+                        it.close()
+                    }
+                } finally {
+                    if (engine.isInitialized()) engine.close()
+                }
+            }
+        }
+    }
+
+    /** A conservative character bound; runtime enforces the actual token limit. */
+    internal fun boundedHistory(history: List<ChatTurn>): List<ChatTurn> {
+        var chars = 0
+        return history.asReversed().takeWhile {
+            chars += it.user.length + it.answer.length
+            chars <= 4000
+        }.asReversed()
+    }
+}

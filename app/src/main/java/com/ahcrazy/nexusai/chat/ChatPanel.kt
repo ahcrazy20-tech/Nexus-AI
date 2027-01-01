@@ -143,14 +143,14 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             finally { importing = false }
         }
     }
-    fun ocr(context: Context) {
+    fun ocr(context: Context, language: String, accuracy: Boolean) {
         val source = image ?: return
         if (running || importing) return
         importing = true
         status = "Recognizing text on device…"
         viewModelScope.launch {
             try {
-                document = LocalOcr.extract(context.applicationContext, source)
+                document = LocalOcr.extract(context.applicationContext, source, language, accuracy)
                 image = null; audio = null; video = null
                 status = "OCR complete; review extracted text"
             } catch (e: CancellationException) { throw e }
@@ -401,7 +401,18 @@ fun LazyListScope.chatPanel(
         }
         state.image?.let { img ->
             Text(img.name + " • AI image analysis or OCR")
-            TextButton(onClick = { state.ocr(context) }, enabled = !state.running && !state.importing) { Text("Extract Arabic / English text") }
+            var ocrLanguage by remember { mutableStateOf("ara+eng") }
+            var accuracyOcr by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("ara" to "Arabic", "eng" to "English", "ara+eng" to "Both").forEach { (code, label) ->
+                    FilterChip(selected = ocrLanguage == code, onClick = { ocrLanguage = code },
+                        enabled = !state.running && !state.importing, label = { Text(label) })
+                }
+            }
+            FilterChip(selected = accuracyOcr, onClick = { accuracyOcr = !accuracyOcr },
+                enabled = !state.running && !state.importing, label = { Text("Accuracy OCR (experimental)") })
+            Text(if (accuracyOcr) "Uses selected tessdata_best language pack; Arabic quality not yet validated on device." else "Uses selected fast OCR language pack.", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { state.ocr(context, ocrLanguage, accuracyOcr) }, enabled = !state.running && !state.importing) { Text("Extract text locally") }
             TextButton(onClick = state::detach, enabled = !state.running && !state.importing) { Text("Remove") }
         }
         if (state.savedDocuments.isNotEmpty()) {

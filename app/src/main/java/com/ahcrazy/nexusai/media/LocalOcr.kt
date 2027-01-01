@@ -14,18 +14,19 @@ import java.io.File
 import java.util.UUID
 
 object LocalOcr {
-    suspend fun extract(context: Context, image: LocalImage): DocumentText = withContext(Dispatchers.IO) {
+    suspend fun extract(context: Context, image: LocalImage, language: String = "ara+eng", accuracy: Boolean = false): DocumentText = withContext(Dispatchers.IO) {
         val models = ModelFiles(context)
         val root = File(context.cacheDir, "ocr-" + UUID.randomUUID())
         val data = File(root, "tessdata")
         check(data.mkdirs()) { "Cannot create OCR workspace" }
         try {
-            val catalog = if (accuracyOcrCatalog.all { models.complete(it).isFile && models.complete(it).length() == it.bytes })
-                accuracyOcrCatalog else ocrCatalog
+            require(language in setOf("ara", "eng", "ara+eng")) { "Unsupported OCR language" }
+            val wanted = language.split("+").toSet()
+            val catalog = (if (accuracy) accuracyOcrCatalog else ocrCatalog).filter { it.id.substringAfterLast("-") in wanted }
             for (spec in catalog) {
                 val source = models.complete(spec)
                 require(source.isFile && source.length() == spec.bytes && sha256(source).equals(spec.sha256, true)) {
-                    "Download Arabic and English OCR packs in Models first"
+                    "Download the selected ${spec.name} pack in Models first"
                 }
                 source.copyTo(File(data, spec.id.substringAfterLast("-") + ".traineddata"))
             }
@@ -34,11 +35,11 @@ object LocalOcr {
             try {
                 val engine = TessBaseAPI()
                 try {
-                    check(engine.init(root.absolutePath, "ara+eng")) { "OCR initialization failed" }
+                    check(engine.init(root.absolutePath, language)) { "OCR initialization failed" }
                     engine.setImage(bitmap)
                     val text = engine.getUTF8Text().orEmpty().trim()
                     check(text.isNotBlank()) { "No text detected; use a sharper image" }
-                    DocumentText(image.name + if (catalog == accuracyOcrCatalog) " (OCR accuracy)" else " (OCR fast)", text.take(100_000), text.length > 100_000)
+                    DocumentText(image.name + if (accuracy) " (OCR accuracy)" else " (OCR fast)", text.take(100_000), text.length > 100_000)
                 } finally { engine.recycle() }
             } finally { bitmap.recycle() }
         } finally { root.deleteRecursively() }

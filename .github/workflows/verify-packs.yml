@@ -1,0 +1,20 @@
+name: Verify accuracy packs
+on:
+  push:
+    branches: [nexus/pack-verification]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download publisher OCR artifacts
+        run: |
+          set -euo pipefail
+          for lang in ara eng; do
+            curl --fail --location --retry 2 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e2aad9b983032bb1beff9133104a67cdbb87ca4d/$lang.traineddata" -o "$lang.traineddata"
+            wc -c "$lang.traineddata"
+            sha256sum "$lang.traineddata"
+          done
+      - name: Verify live Wikipedia endpoint
+        run: |
+          curl --fail --location --retry 2 --user-agent 'NexusAI/0.7 (https://github.com/ahcrazy20-tech/Nexus-AI; Android user search)' --get 'https://en.wikipedia.org/w/api.php' --data-urlencode 'action=query' --data-urlencode 'generator=search' --data-urlencode 'gsrsearch=Egypt' --data-urlencode 'gsrlimit=3' --data-urlencode 'prop=extracts|info' --data-urlencode 'exintro=1' --data-urlencode 'explaintext=1' --data-urlencode 'inprop=url' --data-urlencode 'format=json' --data-urlencode 'formatversion=2' -o wiki.json
+          python -c "import json; p=json.load(open('wiki.json'))['query']['pages']; assert any(x.get('extract') and x.get('fullurl') for x in p); print('Wikipedia live response:',len(p),'pages')"

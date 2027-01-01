@@ -23,6 +23,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.ahcrazy.nexusai.documents.DocumentText
 import com.ahcrazy.nexusai.documents.DocumentReader
 import com.ahcrazy.nexusai.documents.DocumentContext
+import com.ahcrazy.nexusai.documents.LibraryRetrieval
+import com.ahcrazy.nexusai.documents.LibraryHit
 import com.ahcrazy.nexusai.media.LocalImage
 import com.ahcrazy.nexusai.media.LocalOcr
 import com.ahcrazy.nexusai.media.LocalImageReader
@@ -56,6 +58,9 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var status by mutableStateOf("")
         private set
     var running by mutableStateOf(false)
+        private set
+    var searchLibrary by mutableStateOf(false)
+    var libraryHits by mutableStateOf(listOf<LibraryHit>())
         private set
     var thinking by mutableStateOf(false)
     private var task: Job? = null
@@ -168,16 +173,23 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         val selectedImage = image
         val selectedVideo = video
         val selectedAudio = audio
+        val librarySnapshot = if (searchLibrary && document == null && selectedImage == null && selectedVideo == null && selectedAudio == null) savedDocuments.toList() else null
+        if (librarySnapshot != null && prompt.length > 3000) { status = "Memory search question is too long"; return }
         val modelPrompt = try {
             document?.let { DocumentContext.prompt(it, prompt) }
                 ?: selectedVideo?.let { ("Analyze only these ${it.frames} sampled video stills, not the entire video or audio. " + prompt).take(6000) }
                 ?: selectedAudio?.let { ("Analyze only the attached ${"%.1f".format(java.util.Locale.US, it.seconds)} seconds of audio. " + prompt).take(6000) }
                 ?: prompt
         } catch (e: Exception) { status = e.message ?: "Question too long"; return }
-        draft = ""; pendingPrompt = prompt; answer = ""; status = ""; running = true
+        draft = ""; pendingPrompt = prompt; answer = ""; status = ""; libraryHits = emptyList(); running = true
         task = viewModelScope.launch {
             try {
-                LocalChat.generate(context.applicationContext, spec, history, modelPrompt, thinking,
+                val effectivePrompt = if (librarySnapshot != null) {
+                    status = "Searching saved documents locally…"
+                    libraryHits = withContext(Dispatchers.Default) { LibraryRetrieval.search(librarySnapshot, prompt, 2) }
+                    LibraryRetrieval.prompt(prompt, libraryHits)
+                } else modelPrompt
+                LocalChat.generate(context.applicationContext, spec, history, effectivePrompt, thinking,
                     onStatus = { message -> withContext(Dispatchers.Main) { status = message } },
                     onText = { chunk -> withContext(Dispatchers.Main) { answer += chunk } }, imageBytes = selectedImage?.jpeg ?: selectedVideo?.jpg, audioBytes = selectedAudio?.wav)
                 if (answer.isBlank()) error("Model returned no text")
@@ -293,6 +305,12 @@ fun LazyListScope.chatPanel(
             TextButton(onClick = state::detach, enabled = !state.running && !state.importing) { Text("Remove") }
         }
         if (state.savedDocuments.isNotEmpty()) {
+            FilterChip(selected = state.searchLibrary, onClick = { state.searchLibrary = !state.searchLibrary }, enabled = !state.running, label = { Text("Search saved library") })
+            if (state.searchLibrary) Text("Searches relevant saved documents when no attachment is selected.", style = MaterialTheme.typography.bodySmall)
+            if (state.libraryHits.isNotEmpty()) {
+                Text("Sources for last query", style = MaterialTheme.typography.titleSmall)
+                state.libraryHits.forEachIndexed { index, hit -> Text("${index + 1}. ${hit.name} — excerpt ${hit.excerpt}", style = MaterialTheme.typography.bodySmall) }
+            }
             var showSaved by remember { mutableStateOf(false) }
             TextButton(onClick = { showSaved = !showSaved }) { Text("Saved documents (${state.savedDocuments.size})") }
             if (showSaved) state.savedDocuments.forEach { (id, doc) ->

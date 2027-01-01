@@ -1,0 +1,27 @@
+name: Trial signer tool
+on:
+  push:
+    branches: [nexus/signing-tools]
+permissions:
+  contents: read
+jobs:
+  tool:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "build-tools;36.0.0"
+          log-accepted-android-sdk-licenses: false
+      - name: Verify SDK tool and hash
+        run: |
+          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" .
+          java -jar apksigner.jar version
+          sha256sum apksigner.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-sdk-apksigner-36
+          path: apksigner.jar

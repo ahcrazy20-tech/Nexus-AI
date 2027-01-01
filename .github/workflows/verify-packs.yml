@@ -40,3 +40,14 @@ jobs:
           cat ara.txt
           grep -F 'Nexus document 12345' eng.txt
           python -c "import re; text=open('ara.txt').read(); assert re.search(r'[\u0600-\u06ff]',text); print('Arabic model output:',text.strip())"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ocr-accuracy-diagnostics
+          path: |
+            ara.traineddata
+            eng.traineddata
+            ara.png
+            eng.png
+            ara.txt
+            eng.txt

@@ -19,6 +19,11 @@ import com.ahcrazy.nexusai.voice.OfflineRecognizer
 import com.ahcrazy.nexusai.voice.OfflineSpeaker
 import com.ahcrazy.nexusai.voice.QwenAsr
 import com.ahcrazy.nexusai.voice.NeuralArabicVoice
+import com.ahcrazy.nexusai.voice.MicCapture
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import java.util.concurrent.atomic.AtomicBoolean
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,6 +67,10 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var thinking by mutableStateOf(false)
     private var task: Job? = null
     private var speechTask: Job? = null
+    private var micTask: Job? = null
+    private val micActive = AtomicBoolean(false)
+    var neuralRecording by mutableStateOf(false)
+        private set
     var neuralSpeaking by mutableStateOf(false)
         private set
     init {
@@ -138,6 +147,26 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             finally { importing = false }
         }
     }
+    fun startNeuralMic(context: Context) {
+        if (running || importing || neuralRecording) return
+        micActive.set(true); neuralRecording = true; importing = true
+        status = "Recording locally; tap Finish or wait 30 seconds"
+        micTask = viewModelScope.launch {
+            try {
+                val clip = MicCapture.record(context.applicationContext) { micActive.get() }
+                neuralRecording = false
+                status = "Transcribing microphone with Qwen3-ASR…"
+                val text = QwenAsr.transcribe(context.applicationContext, clip)
+                draft = text.take(6000)
+                status = "Microphone transcript ready; review before sending"
+            } catch (e: CancellationException) { status = "Recording canceled"; throw e }
+            catch (e: Exception) { status = e.message ?: "Microphone transcription failed" }
+            catch (e: LinkageError) { status = "Qwen3-ASR runtime unavailable" }
+            finally { micActive.set(false); neuralRecording = false; importing = false }
+        }
+    }
+    fun finishNeuralMic() { micActive.set(false) }
+    fun cancelNeuralMic() { micActive.set(false); micTask?.cancel() }
     fun transcribeAudio(context: Context) {
         val clip = audio ?: return
         if (running || importing) return
@@ -284,6 +313,15 @@ fun LazyListScope.chatPanel(
         val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) recognizer.start() else state.voiceStatus("Microphone permission denied")
         }
+        val neuralMicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) state.startNeuralMic(context) else state.voiceStatus("Microphone permission denied")
+        }
+        val lifecycle = (context as? LifecycleOwner)?.lifecycle
+        DisposableEffect(lifecycle) {
+            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) state.cancelNeuralMic() }
+            lifecycle?.addObserver(observer)
+            onDispose { lifecycle?.removeObserver(observer); state.cancelNeuralMic() }
+        }
         val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { state.attach(context, it, false) }
         }
@@ -351,6 +389,13 @@ fun LazyListScope.chatPanel(
                 speaker.speak(answer, if (answer.any { it in '\u0600'..'\u06FF' }) "ar" else "en")
             }, enabled = state.history.isNotEmpty() && !state.neuralSpeaking) { Text("Read answer") }
             TextButton(onClick = { speaker.stop(); state.stopSpeech() }) { Text("Stop audio") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.neuralRecording) Button(onClick = state::finishNeuralMic) { Text("Finish neural recording") }
+            else OutlinedButton(onClick = {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) state.startNeuralMic(context)
+                else neuralMicPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }, enabled = !state.running && !state.importing) { Text("Neural mic (Qwen3)") }
         }
         OutlinedButton(onClick = { speaker.stop(); state.speakNeural(context) }, enabled = state.history.isNotEmpty() && !state.running && !state.importing) { Text("Neural Arabic voice") }
         OutlinedTextField(value = state.draft, onValueChange = { if (it.length <= 6000) state.draft = it },

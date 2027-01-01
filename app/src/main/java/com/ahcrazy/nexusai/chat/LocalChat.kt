@@ -11,6 +11,8 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -29,7 +31,8 @@ object LocalChat {
 
     suspend fun generate(
         context: Context, spec: ModelSpec, history: List<ChatTurn>, prompt: String,
-        thinking: Boolean, onStatus: suspend (String) -> Unit, onText: suspend (String) -> Unit
+        thinking: Boolean, onStatus: suspend (String) -> Unit, onText: suspend (String) -> Unit,
+        imageBytes: ByteArray? = null
     ) = engineGate.withLock {
         withContext(Dispatchers.IO) {
             require(prompt.isNotBlank() && prompt.length <= 6000) { "Prompt must contain 1–6000 characters" }
@@ -38,7 +41,7 @@ object LocalChat {
             require(model.isFile && model.length() == spec.bytes) { "Download the model first" }
             val am = context.getSystemService(ActivityManager::class.java)
             val mem = ActivityManager.MemoryInfo().also(am::getMemoryInfo)
-            require(!mem.lowMemory && mem.availMem >= spec.bytes + 1536L * 1024 * 1024) {
+            require(!mem.lowMemory && mem.availMem >= spec.bytes + (if (imageBytes == null) 1536L else 2048L) * 1024 * 1024) {
                 "Not enough available RAM. Close other apps or use a smaller model."
             }
             onStatus("Checking model integrity…")
@@ -47,7 +50,8 @@ object LocalChat {
             coroutineContext.ensureActive()
             onStatus("Loading local AI…")
             val engine = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(),
-                maxNumTokens = 4096, cacheDir = context.cacheDir.absolutePath))
+                visionBackend = if (imageBytes != null) Backend.CPU() else null,
+                maxNumTokens = 4096, maxNumImages = if (imageBytes != null) 1 else null, cacheDir = context.cacheDir.absolutePath))
             var chat: Conversation? = null
             try {
                 engine.initialize()
@@ -62,7 +66,9 @@ object LocalChat {
                 chat = conversation
                 onStatus("Generating offline…")
                 var finish: String? = null
-                conversation.sendMessageStream(prompt).buffer(Channel.UNLIMITED).collect { chunk ->
+                val message = if (imageBytes == null) Message.user(prompt)
+                    else Message.user(Contents.of(Content.ImageBytes(imageBytes), Content.Text(prompt)))
+                conversation.sendMessageStream(message).buffer(Channel.UNLIMITED).collect { chunk ->
                     if (chunk.toolCalls.isNotEmpty()) error("Local tools are not enabled")
                     val text = chunk.contents.toString()
                     if (text.isNotEmpty()) onText(text)

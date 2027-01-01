@@ -1,0 +1,3 @@
+# Local library retrieval
+
+Save documents to the existing app-private SQLite library; turn on Search saved library in Chat. If no explicit attachment is selected, the app ranks overlapping text excerpts from up to 30 saved documents with BM25-style lexical scoring, normalizes Arabic marks and alef forms, excludes nonmatching chunks, and provides up to two sources to the local runtime. No network or embeddings required. Search runs outside the UI thread. Source names and excerpt numbers are displayed. This is lexical RAG rather than semantic/vector retrieval; synonyms may be missed, imports may be truncated and model citations can be wrong. Review source labels and original files.

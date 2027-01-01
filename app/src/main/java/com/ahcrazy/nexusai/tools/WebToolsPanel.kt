@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 fun WebSources(sources: List<WebSource>) {
     val uriHandler = LocalUriHandler.current
     if (sources.isEmpty()) return
-    Text("Verified search result links", style = MaterialTheme.typography.titleSmall)
+    Text("Search result links", style = MaterialTheme.typography.titleSmall)
     sources.forEachIndexed { i, source ->
         TextButton(onClick = { if (WebSearch.safeUrl(source.url)) runCatching { uriHandler.openUri(source.url) } }) { Text("[Web ${i+1}] ${source.title}") }
     }

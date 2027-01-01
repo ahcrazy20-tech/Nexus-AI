@@ -23,7 +23,7 @@ import androidx.work.*
 import com.ahcrazy.nexusai.model.*
 import com.ahcrazy.nexusai.chat.*
 import com.ahcrazy.nexusai.project.ProjectWorkbench
-import com.ahcrazy.nexusai.tools.WebToolsPanel
+import com.ahcrazy.nexusai.tools.ToolsHub
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -70,7 +70,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     val work = remember { WorkManager.getInstance(context) }
     val registry = remember { Registry(context) }
     val files = remember { ModelFiles(context) }
-    var models by remember { mutableStateOf(verifiedCatalog + ocrCatalog + listOf(qwenAsrPack, arabicVoicePack) + registry.load().filterNot { m -> (verifiedCatalog + ocrCatalog + listOf(qwenAsrPack, arabicVoicePack)).any { it.id == m.id } }) }
+    var models by remember { mutableStateOf(builtInPacks + registry.load().filterNot { m -> (builtInPacks).any { it.id == m.id } }) }
     val chat: ChatState = viewModel()
     var add by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(0) }
@@ -99,8 +99,19 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                         Text("Model library", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                         Button(onClick = { add = true }) { Text("Add source") }
                     } }
-                    items(models, key = { it.id }) { spec ->
-                        ModelCard(spec, work, files, onStart = {
+                    item {
+                        Text("Download only the capabilities you need. All packs are optional; model performance varies by device.")
+                        Text("Free storage: " + formatBytes(files.root.usableSpace), style = MaterialTheme.typography.bodySmall)
+                    }
+                    PackGroup.entries.forEach { group ->
+                        val choices = models.filter { packProfile(it).group == group }
+                        if (choices.isNotEmpty()) {
+                            item {
+                                Text(group.title, style = MaterialTheme.typography.titleLarge)
+                                Text(group.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                            items(choices, key = { it.id }) { spec ->
+                        ModelCard(context, spec, work, files, onStart = {
                             askNotifications()
                             val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
                                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -108,6 +119,8 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                                     "sha" to spec.sha256, "bytes" to spec.bytes)).build()
                             work.enqueueUniqueWork("model-${spec.id}", ExistingWorkPolicy.KEEP, request)
                         })
+                            }
+                        }
                     }
                     item { Text("Planned model families", style = MaterialTheme.typography.titleLarge) }
                     items(plannedModels.filterNot { planned -> (verifiedCatalog + listOf(qwenAsrPack)).any { it.name.startsWith(planned.name) } }) { candidate ->
@@ -119,7 +132,9 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                     }
                 }
                 4 -> item {
-                    WebToolsPanel(context, busy = chat.running || chat.importing, onUse = { q -> chat.detach(); chat.draft = q; chat.webEnabled = true; chat.searchLibrary = false; screen = 0 })
+                    ToolsHub(context, busy = chat.running || chat.importing,
+                        onWeb = { q -> chat.detach(); chat.draft = q; chat.webEnabled = true; chat.searchLibrary = false; screen = 0 },
+                        onLocal = { doc -> chat.chooseSaved(doc); chat.webEnabled = false; chat.searchLibrary = false; chat.draft = "Explain this calculated result."; screen = 0 })
                 }
                 3 -> item {
                     ProjectWorkbench(context, busy = chat.running || chat.importing, lastAnswer = chat.history.lastOrNull()?.answer,
@@ -146,7 +161,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     if (add) AddSourceDialog(onClose = { add = false }, onSave = { spec ->
         if (models.any { it.id == spec.id }) "Model ID already exists" else {
             models = models + spec
-            registry.save(models.filterNot { m -> (verifiedCatalog + ocrCatalog + listOf(qwenAsrPack, arabicVoicePack)).any { it.id == m.id } })
+            registry.save(models.filterNot { m -> (builtInPacks).any { it.id == m.id } })
             add = false
             null
         }
@@ -154,17 +169,29 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
 }
 
 @Composable
-private fun ModelCard(spec: ModelSpec, work: WorkManager, files: ModelFiles, onStart: () -> Unit) {
+private fun ModelCard(context: Context, spec: ModelSpec, work: WorkManager, files: ModelFiles, onStart: () -> Unit) {
     val flow = remember(spec.id) { work.getWorkInfosForUniqueWorkFlow("model-${spec.id}") }
     val infos by flow.collectAsState(initial = emptyList())
     val active = infos.firstOrNull { !it.state.isFinished }
     val last = active ?: infos.firstOrNull()
     val installed = files.complete(spec).exists() && files.complete(spec).length() == spec.bytes
     val bytes = last?.progress?.getLong("downloaded", 0) ?: 0
+    val profile = packProfile(spec)
+    val am = context.getSystemService(android.app.ActivityManager::class.java)
+    val ram = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+    val extracted = java.io.File(context.filesDir, "${spec.id}-runtime/.archive-sha256").isFile
+    val spaceNeeded = remainingPackStorage(spec, files.partial(spec.id).length(), installed, extracted)
+    val free = files.root.usableSpace
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(spec.name, style = MaterialTheme.typography.titleMedium)
-            Text(formatBytes(spec.bytes))
+            Text("Download: " + formatBytes(spec.bytes))
+            profile.ramEstimate?.let {
+                Text("Available RAM estimate: " + formatBytes(it), style = MaterialTheme.typography.bodySmall)
+                if (ram.availMem < it) Text("Current available RAM is lower than this estimate", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (profile.extractionReserve > 0) Text("Additional extraction reserve: " + formatBytes(profile.extractionReserve), style = MaterialTheme.typography.bodySmall)
+            if (free < spaceNeeded) Text("Free storage below required reserve", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Text(when {
                 installed -> "Downloaded • checksum verified when published"
                 last?.progress?.getBoolean("verifying", false) == true && active != null -> "Verifying SHA-256"
@@ -175,7 +202,7 @@ private fun ModelCard(spec: ModelSpec, work: WorkManager, files: ModelFiles, onS
             if (active != null) {
                 LinearProgressIndicator(progress = { (bytes.toDouble() / spec.bytes).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = { work.cancelUniqueWork("model-${spec.id}") }) { Text("Pause") }
-            } else if (!installed) Button(onClick = onStart) { Text("Download / resume") }
+            } else if (!installed) Button(onClick = onStart, enabled = free >= spaceNeeded) { Text("Download / resume") }
         }
     }
 }

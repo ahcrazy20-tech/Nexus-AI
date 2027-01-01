@@ -16,6 +16,16 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
         versionCode = 7
         versionName = "0.7.0"
+        manifestPlaceholders["nexusAppLabel"] = "Nexus AI"
+    }
+    buildTypes {
+        getByName("debug") {
+            // CI trial is deliberately installable next to the existing app.
+            if (providers.gradleProperty("nexusTrial").orNull == "true") {
+                applicationIdSuffix = ".trial"
+                manifestPlaceholders["nexusAppLabel"] = "Nexus AI Trial"
+            }
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

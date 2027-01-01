@@ -23,7 +23,7 @@ import androidx.work.*
 import com.ahcrazy.nexusai.model.*
 import com.ahcrazy.nexusai.chat.*
 import com.ahcrazy.nexusai.project.ProjectWorkbench
-import com.ahcrazy.nexusai.tools.WebToolsPanel
+import com.ahcrazy.nexusai.tools.ToolsHub
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -119,7 +119,9 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                     }
                 }
                 4 -> item {
-                    WebToolsPanel(context, busy = chat.running || chat.importing, onUse = { q -> chat.detach(); chat.draft = q; chat.webEnabled = true; chat.searchLibrary = false; screen = 0 })
+                    ToolsHub(context, busy = chat.running || chat.importing,
+                        onWeb = { q -> chat.detach(); chat.draft = q; chat.webEnabled = true; chat.searchLibrary = false; screen = 0 },
+                        onLocal = { doc -> chat.chooseSaved(doc); chat.webEnabled = false; chat.searchLibrary = false; chat.draft = "Explain this calculated result."; screen = 0 })
                 }
                 3 -> item {
                     ProjectWorkbench(context, busy = chat.running || chat.importing, lastAnswer = chat.history.lastOrNull()?.answer,

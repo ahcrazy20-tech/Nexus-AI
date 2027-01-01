@@ -31,7 +31,12 @@ jobs:
               draw.text((50,50),text,font=font,fill='black',direction='rtl' if lang=='ara' else 'ltr')
               img.save(lang+'.png')
           PY
+          sha256sum eng.png ara.png
+          test "$(sha256sum eng.png | cut -d' ' -f1)" != "$(sha256sum ara.png | cut -d' ' -f1)"
+          tesseract --tessdata-dir "$PWD" --list-langs
           tesseract eng.png stdout --tessdata-dir "$PWD" -l eng --psm 7 | tee eng.txt
-          tesseract ara.png stdout --tessdata-dir "$PWD" -l ara --psm 7 | tee ara.txt
+          tesseract ara.png ara-result --tessdata-dir "$PWD" -l ara --psm 7
+          mv ara-result.txt ara.txt
+          cat ara.txt
           grep -F 'Nexus document 12345' eng.txt
           python -c "import re; text=open('ara.txt').read(); assert re.search(r'[\u0600-\u06ff]',text); print('Arabic model output:',text.strip())"

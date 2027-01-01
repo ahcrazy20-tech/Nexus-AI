@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.work.*
 import com.ahcrazy.nexusai.model.*
 import com.ahcrazy.nexusai.chat.*
+import com.ahcrazy.nexusai.project.ProjectWorkbench
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -79,9 +80,9 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
         } })
     }, bottomBar = {
         NavigationBar {
-            listOf("Chat", "Models", "Device").forEachIndexed { i, text ->
+            listOf("Chat", "Models", "Device", "Project").forEachIndexed { i, text ->
                 NavigationBarItem(selected = screen == i, onClick = { screen = i },
-                    icon = { Text(listOf("◈", "▤", "◉")[i]) }, label = { Text(text) })
+                    icon = { Text(listOf("◈", "▤", "◉", "⌘")[i]) }, label = { Text(text) })
             }
         }
     }) { padding ->
@@ -115,6 +116,10 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                             Text("Awaiting verified artifact and compatibility test", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         } }
                     }
+                }
+                3 -> item {
+                    ProjectWorkbench(context, busy = chat.running || chat.importing, lastAnswer = chat.history.lastOrNull()?.answer,
+                        onAttach = { doc -> chat.chooseSaved(doc); screen = 0 })
                 }
                 else -> {
                     item { Text("Device", style = MaterialTheme.typography.headlineSmall) }

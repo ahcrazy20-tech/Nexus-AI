@@ -18,6 +18,7 @@ import com.ahcrazy.nexusai.memory.LocalMemory
 import com.ahcrazy.nexusai.voice.OfflineRecognizer
 import com.ahcrazy.nexusai.voice.OfflineSpeaker
 import com.ahcrazy.nexusai.voice.QwenAsr
+import com.ahcrazy.nexusai.voice.NeuralArabicVoice
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +61,9 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         private set
     var thinking by mutableStateOf(false)
     private var task: Job? = null
+    private var speechTask: Job? = null
+    var neuralSpeaking by mutableStateOf(false)
+        private set
     init {
         viewModelScope.launch {
             try {
@@ -217,6 +221,22 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+    fun speakNeural(context: Context) {
+        val answer = history.lastOrNull()?.answer ?: return
+        if (running || importing || neuralSpeaking) return
+        neuralSpeaking = true; importing = true
+        status = "Loading Arabic neural voice…"
+        speechTask = viewModelScope.launch {
+            try {
+                NeuralArabicVoice.speak(context.applicationContext, answer)
+                status = if (answer.length > 800) "Spoke first 800 characters" else "Neural speech complete"
+            } catch (e: CancellationException) { status = "Speech stopped"; throw e }
+            catch (e: Exception) { status = e.message ?: "Neural speech failed" }
+            catch (e: LinkageError) { status = "Neural speech runtime unavailable" }
+            finally { neuralSpeaking = false; importing = false }
+        }
+    }
+    fun stopSpeech() { speechTask?.cancel() }
     fun stop() { task?.cancel() }
 }
 
@@ -329,9 +349,10 @@ fun LazyListScope.chatPanel(
             OutlinedButton(onClick = {
                 val answer = state.history.lastOrNull()?.answer ?: return@OutlinedButton
                 speaker.speak(answer, if (answer.any { it in '\u0600'..'\u06FF' }) "ar" else "en")
-            }, enabled = state.history.isNotEmpty()) { Text("Read answer") }
-            TextButton(onClick = speaker::stop) { Text("Stop audio") }
+            }, enabled = state.history.isNotEmpty() && !state.neuralSpeaking) { Text("Read answer") }
+            TextButton(onClick = { speaker.stop(); state.stopSpeech() }) { Text("Stop audio") }
         }
+        OutlinedButton(onClick = { speaker.stop(); state.speakNeural(context) }, enabled = state.history.isNotEmpty() && !state.running && !state.importing) { Text("Neural Arabic voice") }
         OutlinedTextField(value = state.draft, onValueChange = { if (it.length <= 6000) state.draft = it },
             label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), enabled = !state.running)
         Row {

@@ -1,0 +1,3 @@
+# On-device Arabic neural TTS
+
+Download the Arabic Miro V2 voice pack (~67 MB) in Models. This is the upstream Piper/VITS full precision Arabic voice, using the sherpa-onnx runtime and espeak data. Select Neural Arabic voice after a local answer. The first 800 characters are synthesized in short segments and played using Android AudioTrack. Stop audio cancels further generation/playback where the native callback permits. Arabic text only; English remains handled by Android TTS. Archive bytes are verified before bounded private extraction. Physical device pronunciation, speed and memory remain to be tested. This is a selectable new voice, not voice cloning.

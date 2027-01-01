@@ -24,6 +24,7 @@ import com.ahcrazy.nexusai.documents.DocumentText
 import com.ahcrazy.nexusai.documents.DocumentReader
 import com.ahcrazy.nexusai.documents.DocumentContext
 import com.ahcrazy.nexusai.media.LocalImage
+import com.ahcrazy.nexusai.media.LocalOcr
 import com.ahcrazy.nexusai.media.LocalImageReader
 import com.ahcrazy.nexusai.media.LocalAudio
 import com.ahcrazy.nexusai.media.LocalVideo
@@ -113,6 +114,22 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                 status = "Attachment ready"
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { status = e.message ?: "Attachment failed" }
+            finally { importing = false }
+        }
+    }
+    fun ocr(context: Context) {
+        val source = image ?: return
+        if (running || importing) return
+        importing = true
+        status = "Recognizing text on device…"
+        viewModelScope.launch {
+            try {
+                document = LocalOcr.extract(context.applicationContext, source)
+                image = null; audio = null; video = null
+                status = "OCR complete; review extracted text"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { status = e.message ?: "OCR failed" }
+            catch (e: LinkageError) { status = "OCR runtime unavailable on this device" }
             finally { importing = false }
         }
     }
@@ -271,7 +288,8 @@ fun LazyListScope.chatPanel(
             }
         }
         state.image?.let { img ->
-            Text(img.name + " • AI image analysis (not exact OCR)")
+            Text(img.name + " • AI image analysis or OCR")
+            TextButton(onClick = { state.ocr(context) }, enabled = !state.running && !state.importing) { Text("Extract Arabic / English text") }
             TextButton(onClick = state::detach, enabled = !state.running && !state.importing) { Text("Remove") }
         }
         if (state.savedDocuments.isNotEmpty()) {
@@ -304,8 +322,10 @@ fun LazyListScope.chatPanel(
                     val chosen = if (state.autoSelect) {
                         val manager = context.getSystemService(ActivityManager::class.java)
                         val ram = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
-                        if (ram.lowMemory) null else ModelRouter.choose(models, ram.availMem, state.thinking,
-                            state.image != null || state.document != null || state.video != null || state.audio != null)
+                        val media = state.image != null || state.video != null || state.audio != null
+                        val eligible = models.filter { !media || it.url.substringBefore('?').endsWith(".litertlm") }
+                        if (ram.lowMemory) null else ModelRouter.choose(eligible, ram.availMem, state.thinking,
+                            media || state.document != null)
                     } else models.find { it.id == state.selected }
                     if (chosen == null) state.voiceStatus("No installed model fits current available memory")
                     else state.send(context, chosen)

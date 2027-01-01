@@ -69,7 +69,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     val work = remember { WorkManager.getInstance(context) }
     val registry = remember { Registry(context) }
     val files = remember { ModelFiles(context) }
-    var models by remember { mutableStateOf(verifiedCatalog + registry.load().filterNot { m -> verifiedCatalog.any { it.id == m.id } }) }
+    var models by remember { mutableStateOf(verifiedCatalog + ocrCatalog + registry.load().filterNot { m -> (verifiedCatalog + ocrCatalog).any { it.id == m.id } }) }
     val chat: ChatState = viewModel()
     var add by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(0) }
@@ -90,7 +90,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 18.dp)) {
             when (screen) {
                 0 -> {
-                    chatPanel(context, chat, models.filter { it.url.substringBefore('?').endsWith(".litertlm") &&
+                    chatPanel(context, chat, models.filter { (it.url.substringBefore('?').endsWith(".litertlm") || it.url.substringBefore('?').endsWith(".gguf")) &&
                         files.complete(it).exists() && files.complete(it).length() == it.bytes }) { screen = 1 }
                 }
                 1 -> {
@@ -109,7 +109,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                         })
                     }
                     item { Text("Planned model families", style = MaterialTheme.typography.titleLarge) }
-                    items(plannedModels.filterNot { planned -> verifiedCatalog.any { it.name == planned.name } }) { candidate ->
+                    items(plannedModels.filterNot { planned -> verifiedCatalog.any { it.name.startsWith(planned.name) } }) { candidate ->
                         OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
                             Text(candidate.name, fontWeight = FontWeight.SemiBold)
                             Text(candidate.purpose + " • " + candidate.runtime.name, style = MaterialTheme.typography.bodySmall)
@@ -141,7 +141,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     if (add) AddSourceDialog(onClose = { add = false }, onSave = { spec ->
         if (models.any { it.id == spec.id }) "Model ID already exists" else {
             models = models + spec
-            registry.save(models.filterNot { m -> verifiedCatalog.any { it.id == m.id } })
+            registry.save(models.filterNot { m -> (verifiedCatalog + ocrCatalog).any { it.id == m.id } })
             add = false
             null
         }

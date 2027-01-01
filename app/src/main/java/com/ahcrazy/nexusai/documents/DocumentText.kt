@@ -52,7 +52,7 @@ object OoxmlReader {
         require(part.size in 0..XML_LIMIT.toLong()) { "Office XML part is too large" }
         val bytes = zip.getInputStream(part).use { it.readBounded(XML_LIMIT) }
         val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }.newPullParser()
-        // Some XMLPull implementations reject setting an already-disabled feature.\n        if (parser.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL)) parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+        if (parser.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL)) parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
         parser.setInput(ByteArrayInputStream(bytes), null)
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {

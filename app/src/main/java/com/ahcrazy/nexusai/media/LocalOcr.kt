@@ -72,7 +72,7 @@ object LocalOcr {
                         // it after ordinary page recognition returns nothing.
                         val cropped = cropLightBackground(bitmap)
                         try {
-                            engine.setPageSegMode(13)
+                            engine.setPageSegMode(TessBaseAPI.PageSegMode.PSM_RAW_LINE)
                             engine.setImage(cropped)
                             text = engine.getUTF8Text().orEmpty().trim()
                             rawLineRetry = text.isNotBlank()

@@ -1,0 +1,3 @@
+# Local benchmarking
+
+Device screen now supports 2, 4, 6 or 8 CPU threads for llama.cpp. After a successful response the app records model, threads, initial available RAM, latency to first visible text, total request time, and output character count. For GGUF, JNI also reports measured generated tokens, decode-loop time and prompt-prefill time. Decode rate includes callback overhead and excludes model load/checksum and prompt prefill; it is a measured property of the last run, not an estimated hardware claim. LiteRT runtime does not expose a token count here, so the UI reports characters instead. Compare identical prompts, same model and thermal conditions. No benchmark data leaves the device. GPU offload remains disabled.

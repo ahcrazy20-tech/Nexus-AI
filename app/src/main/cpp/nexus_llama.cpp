@@ -1,6 +1,7 @@
 #include <jni.h>
 #include "llama.h"
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -20,7 +21,7 @@ void require(bool ok, const char * reason) { if (!ok) throw std::runtime_error(r
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_ahcrazy_nexusai_chat_GgufNative_generateNative(
-    JNIEnv * env, jobject, jbyteArray path, jobjectArray roles, jobjectArray values, jobject callback, jint max_tokens) {
+    JNIEnv * env, jobject, jbyteArray path, jobjectArray roles, jobjectArray values, jobject callback, jint max_tokens, jint threads) {
     try {
         std::call_once(init_flag, [] { llama_backend_init(); });
         const auto filename = bytes(env, path);
@@ -53,7 +54,7 @@ Java_com_ahcrazy_nexusai_chat_GgufNative_generateNative(
         require(llama_tokenize(vocab, formatted.data(), formatted_size, tokens.data(), token_count, true, true) == token_count, "Tokenization failed");
         auto cp = llama_context_default_params();
         cp.n_ctx = 4096; cp.n_batch = 512; cp.n_ubatch = 256;
-        cp.n_threads = 4; cp.n_threads_batch = 4;
+        cp.n_threads = std::max(1, std::min(8, static_cast<int>(threads))); cp.n_threads_batch = cp.n_threads;
         std::unique_ptr<llama_context, decltype(&llama_free)> ctx(llama_init_from_model(model.get(), cp), llama_free);
         require(ctx != nullptr, "GGUF context allocation failed");
         std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(llama_batch_ext_init(ctx.get()), llama_batch_ext_free);
@@ -68,7 +69,9 @@ Java_com_ahcrazy_nexusai_chat_GgufNative_generateNative(
         jclass cbclass = env->GetObjectClass(callback);
         jmethodID on_token = env->GetMethodID(cbclass, "onToken", "([B)Z");
         jmethodID is_active = env->GetMethodID(cbclass, "isActive", "()Z");
-        require(on_token && is_active, "Invalid JNI callback");
+        jmethodID on_metrics = env->GetMethodID(cbclass, "onMetrics", "(IJIJ)V");
+        require(on_token && is_active && on_metrics, "Invalid JNI callback");
+        const auto prefill_start = std::chrono::steady_clock::now();
         for (int offset = 0; offset < token_count; offset += 512) {
             if (!env->CallBooleanMethod(callback, is_active) || env->ExceptionCheck()) return;
             llama_batch_ext_clear(batch.get());
@@ -82,10 +85,14 @@ Java_com_ahcrazy_nexusai_chat_GgufNative_generateNative(
             llama_batch_ext_set_output_logits(batch.get(), len - 1, true);
             require(llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0, "GGUF prompt evaluation failed");
         }
+        const auto generation_start = std::chrono::steady_clock::now();
+        const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(generation_start - prefill_start).count();
+        int generated = 0;
         for (int i = 0; i < std::min<int>(max_tokens, 4096-token_count); ++i) {
             if (!env->CallBooleanMethod(callback, is_active) || env->ExceptionCheck()) return;
             const llama_token token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
             if (llama_vocab_is_eog(vocab, token)) break;
+            ++generated;
             char temp[256];
             int len = llama_token_to_piece(vocab, token, temp, sizeof(temp), 0, false);
             std::vector<char> long_piece;
@@ -112,6 +119,8 @@ Java_com_ahcrazy_nexusai_chat_GgufNative_generateNative(
             llama_batch_ext_set_output_logits(batch.get(), idx, true);
             require(llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0, "GGUF token generation failed");
         }
+        const auto decode_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - generation_start).count();
+        env->CallVoidMethod(callback, on_metrics, static_cast<jint>(generated), static_cast<jlong>(decode_ms), static_cast<jint>(token_count), static_cast<jlong>(prefill_ms));
     } catch (const std::exception & e) {
         if (!env->ExceptionCheck()) env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), e.what());
     }

@@ -123,6 +123,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                 }
                 else -> {
                     item { Text("Device", style = MaterialTheme.typography.headlineSmall) }
+                    item { PerformancePanel(context, busy = chat.running || chat.importing) }
                     item {
                         val am = context.getSystemService(android.app.ActivityManager::class.java)
                         val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }

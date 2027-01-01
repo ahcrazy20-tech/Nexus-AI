@@ -32,6 +32,10 @@ import com.ahcrazy.nexusai.documents.DocumentReader
 import com.ahcrazy.nexusai.documents.DocumentContext
 import com.ahcrazy.nexusai.documents.LibraryRetrieval
 import com.ahcrazy.nexusai.documents.LibraryHit
+import com.ahcrazy.nexusai.tools.WebSearch
+import com.ahcrazy.nexusai.tools.WebSource
+import com.ahcrazy.nexusai.tools.WebSources
+import com.ahcrazy.nexusai.tools.SearchSettings
 import com.ahcrazy.nexusai.media.LocalImage
 import com.ahcrazy.nexusai.media.LocalOcr
 import com.ahcrazy.nexusai.media.LocalImageReader
@@ -65,6 +69,9 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var status by mutableStateOf("")
         private set
     var running by mutableStateOf(false)
+        private set
+    var webEnabled by mutableStateOf(false)
+    var webHits by mutableStateOf(listOf<WebSource>())
         private set
     var searchLibrary by mutableStateOf(false)
     var libraryHits by mutableStateOf(listOf<LibraryHit>())
@@ -225,6 +232,11 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         val selectedVideo = video
         val selectedAudio = audio
         val librarySnapshot = if (searchLibrary && document == null && selectedImage == null && selectedVideo == null && selectedAudio == null) savedDocuments.toList() else null
+        val useWeb = webEnabled
+        if (useWeb && (document != null || selectedImage != null || selectedAudio != null || selectedVideo != null)) {
+            status = "Remove attachment or disable web search; private attachments are not sent"; return
+        }
+        if (useWeb && prompt.length > 600) { status = "Web query must be 600 characters or fewer"; return }
         if (librarySnapshot != null && prompt.length > 3000) { status = "Memory search question is too long"; return }
         val modelPrompt = try {
             document?.let { DocumentContext.prompt(it, prompt) }
@@ -232,10 +244,17 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                 ?: selectedAudio?.let { ("Analyze only the attached ${"%.1f".format(java.util.Locale.US, it.seconds)} seconds of audio. " + prompt).take(6000) }
                 ?: prompt
         } catch (e: Exception) { status = e.message ?: "Question too long"; return }
-        draft = ""; pendingPrompt = prompt; answer = ""; status = ""; libraryHits = emptyList(); running = true
+        draft = ""; pendingPrompt = prompt; answer = ""; status = ""; libraryHits = emptyList(); webHits = emptyList(); running = true
         task = viewModelScope.launch {
             try {
-                val effectivePrompt = if (librarySnapshot != null) {
+                val effectivePrompt = if (useWeb) {
+                    status = "Retrieving web sources…"
+                    val settings = SearchSettings(context.applicationContext)
+                    val provider = settings.provider
+                    val key = withContext(Dispatchers.IO) { settings.readKey(provider) }
+                    webHits = WebSearch.search(provider, prompt, key)
+                    WebSearch.ground(prompt, webHits, provider)
+                } else if (librarySnapshot != null) {
                     status = "Searching saved documents locally…"
                     libraryHits = withContext(Dispatchers.Default) { LibraryRetrieval.search(librarySnapshot, prompt, 2) }
                     LibraryRetrieval.prompt(prompt, libraryHits)
@@ -244,13 +263,14 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                     onStatus = { message -> withContext(Dispatchers.Main) { status = message } },
                     onText = { chunk -> withContext(Dispatchers.Main) { answer += chunk } }, imageBytes = selectedImage?.jpeg ?: selectedVideo?.jpg, audioBytes = selectedAudio?.wav)
                 if (answer.isBlank()) error("Model returned no text")
-                val turn = ChatTurn(prompt, answer)
+                val sourceList = if (webHits.isEmpty()) "" else webHits.mapIndexed { i, source -> "[Web ${i+1}] ${source.title} — ${source.url}" }.joinToString("\n", prefix = "\n\nSources:\n")
+                val turn = ChatTurn(prompt, answer + sourceList)
                 history = (history + turn).takeLast(100)
                 try { withContext(Dispatchers.IO) { memory.addTurn(turn) } }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { status = "Answer generated; local history save failed" }
                 pendingPrompt = ""; answer = ""
-                if (!status.startsWith("Context limit") && !status.contains("save failed")) status = "Completed locally"
+                if (!status.startsWith("Context limit") && !status.contains("save failed")) status = if (useWeb) "Web retrieval + local answer completed" else "Completed locally"
             } catch (cancelled: CancellationException) {
                 status = "Stopped"; throw cancelled
             } catch (e: Exception) {
@@ -303,6 +323,8 @@ fun LazyListScope.chatPanel(
                     FilterChip(selected = !state.autoSelect && state.selected == model.id,
                         onClick = { state.selected = model.id; state.autoSelect = false }, label = { Text(model.name) }, enabled = !state.running)
                 }
+                FilterChip(selected = state.webEnabled, onClick = { state.webEnabled = !state.webEnabled; if (state.webEnabled) state.searchLibrary = false }, enabled = !state.running, label = { Text("Web search") })
+                if (state.webEnabled) Text("Sends only question to selected search provider; answer generated on device.", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FilterChip(selected = state.thinking, onClick = { state.thinking = !state.thinking },
                         label = { Text("Thinking mode") }, enabled = !state.running)
@@ -318,6 +340,7 @@ fun LazyListScope.chatPanel(
     if (state.pendingPrompt.isNotEmpty()) item { ChatBubble("You", state.pendingPrompt) }
     if (state.answer.isNotEmpty()) item { ChatBubble("Nexus AI", state.answer) }
     if (state.status.isNotEmpty()) item { Text(state.status, style = MaterialTheme.typography.bodySmall) }
+    if (state.webHits.isNotEmpty()) item { WebSources(state.webHits) }
     item {
         val recognizer = remember { OfflineRecognizer(context, { state.draft = it.take(6000) }, state::voiceStatus) }
         val speaker = remember { OfflineSpeaker(context, state::voiceStatus) }
@@ -382,7 +405,7 @@ fun LazyListScope.chatPanel(
             TextButton(onClick = state::detach, enabled = !state.running && !state.importing) { Text("Remove") }
         }
         if (state.savedDocuments.isNotEmpty()) {
-            FilterChip(selected = state.searchLibrary, onClick = { state.searchLibrary = !state.searchLibrary }, enabled = !state.running, label = { Text("Search saved library") })
+            FilterChip(selected = state.searchLibrary, onClick = { state.searchLibrary = !state.searchLibrary; if (state.searchLibrary) state.webEnabled = false }, enabled = !state.running, label = { Text("Search saved library") })
             if (state.searchLibrary) Text("Searches relevant saved documents when no attachment is selected.", style = MaterialTheme.typography.bodySmall)
             if (state.libraryHits.isNotEmpty()) {
                 Text("Sources for last query", style = MaterialTheme.typography.titleSmall)

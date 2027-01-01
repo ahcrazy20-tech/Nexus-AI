@@ -37,7 +37,9 @@ object LocalChat {
     ) = engineGate.withLock {
         withContext(Dispatchers.IO) {
             require(prompt.isNotBlank() && prompt.length <= 6000) { "Prompt must contain 1–6000 characters" }
-            require(spec.url.substringBefore('?').endsWith(".litertlm")) { "Select a LiteRT-LM model" }
+            val gguf = spec.url.substringBefore('?').endsWith(".gguf")
+            require(gguf || spec.url.substringBefore('?').endsWith(".litertlm")) { "Unsupported chat model format" }
+            require(!gguf || imageBytes == null) { "Choose Gemma LiteRT for images" }
             val model = ModelFiles(context).complete(spec)
             require(model.isFile && model.length() == spec.bytes) { "Download the model first" }
             val am = context.getSystemService(ActivityManager::class.java)
@@ -50,6 +52,12 @@ object LocalChat {
             require(sha256(model) { checkContext.ensureActive() }.equals(spec.sha256, true)) { "Model checksum mismatch" }
             coroutineContext.ensureActive()
             onStatus("Loading local AI…")
+            if (gguf) {
+                onStatus("Generating with local llama.cpp (CPU)…")
+                GgufNative.generate(model.absolutePath, boundedHistory(history), prompt, onText)
+                coroutineContext.ensureActive()
+                return@withContext
+            }
             val engine = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(),
                 visionBackend = if (imageBytes != null) Backend.CPU() else null,
                 maxNumTokens = 4096, maxNumImages = if (imageBytes != null) 1 else null, cacheDir = context.cacheDir.absolutePath))

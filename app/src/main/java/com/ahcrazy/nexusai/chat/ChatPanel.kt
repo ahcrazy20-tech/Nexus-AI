@@ -258,7 +258,7 @@ fun LazyListScope.chatPanel(
                     val chosen = if (state.autoSelect) {
                         val manager = context.getSystemService(ActivityManager::class.java)
                         val ram = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
-                        if (ram.lowMemory) null else ModelRouter.choose(models, ram.availMem, state.thinking,
+                        if (ram.lowMemory) null else ModelRouter.choose(models.filter { state.image == null || it.url.substringBefore('?').endsWith(".litertlm") }, ram.availMem, state.thinking,
                             state.image != null || state.document != null)
                     } else models.find { it.id == state.selected }
                     if (chosen == null) state.voiceStatus("No installed model fits current available memory")

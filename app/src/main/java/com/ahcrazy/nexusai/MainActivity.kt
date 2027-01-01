@@ -109,7 +109,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                         })
                     }
                     item { Text("Planned model families", style = MaterialTheme.typography.titleLarge) }
-                    items(plannedModels.filterNot { planned -> (verifiedCatalog + listOf(qwenAsrPack, arabicVoicePack)).any { it.name.startsWith(planned.name) } }) { candidate ->
+                    items(plannedModels.filterNot { planned -> (verifiedCatalog + listOf(qwenAsrPack)).any { it.name.startsWith(planned.name) } }) { candidate ->
                         OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
                             Text(candidate.name, fontWeight = FontWeight.SemiBold)
                             Text(candidate.purpose + " • " + candidate.runtime.name, style = MaterialTheme.typography.bodySmall)
@@ -123,6 +123,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                 }
                 else -> {
                     item { Text("Device", style = MaterialTheme.typography.headlineSmall) }
+                    item { PerformancePanel(context, busy = chat.running || chat.importing) }
                     item {
                         val am = context.getSystemService(android.app.ActivityManager::class.java)
                         val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }

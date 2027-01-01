@@ -36,6 +36,16 @@ object LocalChat {
         imageBytes: ByteArray? = null, audioBytes: ByteArray? = null
     ) = engineGate.withLock {
         withContext(Dispatchers.IO) {
+            val started = android.os.SystemClock.elapsedRealtime()
+            val perf = PerformanceLog(context)
+            val chosenThreads = perf.threads
+            var firstTextMs = -1L
+            var outputChars = 0
+            val measuredText: suspend (String) -> Unit = { text ->
+                if (text.isNotEmpty() && firstTextMs < 0) firstTextMs = android.os.SystemClock.elapsedRealtime() - started
+                outputChars += text.length
+                onText(text)
+            }
             require(prompt.isNotBlank() && prompt.length <= 6000) { "Prompt must contain 1–6000 characters" }
             val gguf = spec.url.substringBefore('?').endsWith(".gguf")
             require(gguf || spec.url.substringBefore('?').endsWith(".litertlm")) { "Unsupported chat model format" }
@@ -54,8 +64,9 @@ object LocalChat {
             onStatus("Loading local AI…")
             if (gguf) {
                 onStatus("Generating with local llama.cpp (CPU)…")
-                GgufNative.generate(model.absolutePath, boundedHistory(history), prompt, onText)
+                val native = GgufNative.generate(model.absolutePath, boundedHistory(history), prompt, chosenThreads, measuredText)
                 coroutineContext.ensureActive()
+                if (outputChars > 0) runCatching { perf.save(PerformanceRecord(spec.name, "llama.cpp CPU", chosenThreads, android.os.SystemClock.elapsedRealtime() - started, firstTextMs, outputChars, mem.availMem, native)) }
                 return@withContext
             }
             val engine = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(),
@@ -85,9 +96,10 @@ object LocalChat {
                 conversation.sendMessageStream(message).buffer(Channel.UNLIMITED).collect { chunk ->
                     if (chunk.toolCalls.isNotEmpty()) error("Local tools are not enabled")
                     val text = chunk.contents.toString()
-                    if (text.isNotEmpty()) onText(text)
+                    if (text.isNotEmpty()) measuredText(text)
                     if (chunk.finishReason != null) finish = chunk.finishReason
                 }
+                if (outputChars > 0) runCatching { perf.save(PerformanceRecord(spec.name, "LiteRT CPU", 0, android.os.SystemClock.elapsedRealtime() - started, firstTextMs, outputChars, mem.availMem, null)) }
                 if (finish == "max_tokens") onStatus("Context limit reached; start a new chat if needed.")
             } finally {
                 // Cancel any native work before disposing the owning conversation and engine.

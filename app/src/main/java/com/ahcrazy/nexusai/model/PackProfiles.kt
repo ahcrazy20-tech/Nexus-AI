@@ -4,8 +4,8 @@ enum class PackGroup(val title: String, val description: String) {
     FAST("Fast local AI", "Lower memory conversation and general tasks"),
     POWER("Advanced local AI", "Larger models for more demanding reasoning; test speed on your device"),
     VISION("Multimodal AI", "Image and audio inputs through compatible LiteRT models"),
-    OCR("Document OCR", "Fast Arabic and English recognition; download both language packs"),
-    ACCURACY("Document accuracy", "Optional larger OCR models; download both to prefer accuracy over speed"),
+    OCR("Document OCR", "Fast Arabic and English recognition; download the selected language packs"),
+    ACCURACY("Document accuracy", "Experimental larger OCR models; select accuracy mode explicitly in Chat"),
     SPEECH("Speech recognition", "Optional neural offline microphone transcription"),
     VOICE("Neural voice", "Optional Arabic speech generation"),
     CUSTOM("Custom verified sources", "User-supplied artifacts; compatibility is not assumed")

@@ -1,11 +1,13 @@
 # Nexus AI
 
-Android-only on-device AI assistant for the Galaxy S26 Ultra and compatible Android devices. Model weights are downloaded after installation, not embedded in the APK. No cloud inference.
+Android-only on-device AI assistant. Model weights are downloaded after installation, not embedded in the APK. No cloud inference.
 
 ## Development status
-Foundation build: Compose application, model artifact validation, local storage, resumable background download with SHA-256 verification, device information and CI. Actual inference adapters and catalog validation are upcoming; do not treat listed candidate models as supported yet.
+
+Foundation plus experimental LiteRT-LM chat adapter, including publisher-pinned Gemma 4 E2B/E4B sources, SHA-256 verification, local inference, cancellation, and conservative RAM checks. Actual Android inference and compatibility are not yet verified. Other engines and functions are planned.
 
 ## Build
-JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`. CI publishes a debug APK only after checks pass. A stable release signing setup is required before production distribution.
 
-[Delivery roadmap](docs/ROADMAP.md)
+JDK 21, Android SDK 36, Gradle 8.13: `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`. CI publishes a debug APK only after checks pass. A stable release signing setup is required before production distribution.
+
+[Delivery roadmap](docs/ROADMAP.md) | [LiteRT integration notes](docs/LITERT_MODELS.md)

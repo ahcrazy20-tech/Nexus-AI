@@ -21,6 +21,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.work.*
 import com.ahcrazy.nexusai.model.*
+import com.ahcrazy.nexusai.chat.*
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -66,7 +68,8 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     val work = remember { WorkManager.getInstance(context) }
     val registry = remember { Registry(context) }
     val files = remember { ModelFiles(context) }
-    var models by remember { mutableStateOf(registry.load()) }
+    var models by remember { mutableStateOf(verifiedCatalog + registry.load().filterNot { m -> verifiedCatalog.any { it.id == m.id } }) }
+    val chat: ChatState = viewModel()
     var add by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(0) }
     Scaffold(topBar = {
@@ -76,7 +79,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
         } })
     }, bottomBar = {
         NavigationBar {
-            listOf("Home", "Models", "Device").forEachIndexed { i, text ->
+            listOf("Chat", "Models", "Device").forEachIndexed { i, text ->
                 NavigationBarItem(selected = screen == i, onClick = { screen = i },
                     icon = { Text(listOf("◈", "▤", "◉")[i]) }, label = { Text(text) })
             }
@@ -86,16 +89,8 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 18.dp)) {
             when (screen) {
                 0 -> {
-                    item {
-                        Text("Your intelligence. Your device.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(12.dp))
-                        Text("No cloud inference. Download model files after installation.")
-                    }
-                    item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Get started", style = MaterialTheme.typography.titleLarge)
-                        Text("Manage verified model artifacts locally. Conversation inference is not available in this foundation build yet.")
-                        Button(onClick = { screen = 1 }) { Text("Manage models") }
-                    } } }
+                    chatPanel(context, chat, models.filter { it.url.substringBefore('?').endsWith(".litertlm") &&
+                        files.complete(it).exists() && files.complete(it).length() == it.bytes }) { screen = 1 }
                 }
                 1 -> {
                     item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -113,7 +108,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                         })
                     }
                     item { Text("Planned model families", style = MaterialTheme.typography.titleLarge) }
-                    items(plannedModels) { candidate ->
+                    items(plannedModels.filterNot { planned -> verifiedCatalog.any { it.name == planned.name } }) { candidate ->
                         OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
                             Text(candidate.name, fontWeight = FontWeight.SemiBold)
                             Text(candidate.purpose + " • " + candidate.runtime.name, style = MaterialTheme.typography.bodySmall)
@@ -141,7 +136,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     if (add) AddSourceDialog(onClose = { add = false }, onSave = { spec ->
         if (models.any { it.id == spec.id }) "Model ID already exists" else {
             models = models + spec
-            registry.save(models)
+            registry.save(models.filterNot { m -> verifiedCatalog.any { it.id == m.id } })
             add = false
             null
         }
@@ -154,7 +149,7 @@ private fun ModelCard(spec: ModelSpec, work: WorkManager, files: ModelFiles, onS
     val infos by flow.collectAsState(initial = emptyList())
     val active = infos.firstOrNull { !it.state.isFinished }
     val last = active ?: infos.firstOrNull()
-    val installed = files.complete(spec.id).exists() && files.complete(spec.id).length() == spec.bytes
+    val installed = files.complete(spec).exists() && files.complete(spec).length() == spec.bytes
     val bytes = last?.progress?.getLong("downloaded", 0) ?: 0
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

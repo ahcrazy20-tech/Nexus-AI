@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import com.ahcrazy.nexusai.media.LocalAudio
 import com.ahcrazy.nexusai.model.qwenAsrPack
+import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineQwen3AsrModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
@@ -23,7 +24,7 @@ object QwenAsr {
     internal fun safeAsset(raw: String): String? = VerifiedSpeechPack.relative(raw, archiveRoot)?.takeIf(::allowed)
     private fun allowed(relative: String) = relative in graphNames || relative in graphNames.map { "$it.data" } || relative.startsWith("tokenizer/")
     private fun ready(root: File): Boolean = graphNames.all { File(root, it).isFile && File(root, it).length() > 0L } &&
-        File(root, "tokenizer").isDirectory && File(root, "tokenizer").list()?.isNotEmpty() == true
+        listOf("vocab.json", "merges.txt", "tokenizer_config.json").all { File(root, "tokenizer/$it").isFile }
     private suspend fun prepare(context: Context) = VerifiedSpeechPack.prepare(context, qwenAsrPack, archiveRoot,
         2L * 1024 * 1024 * 1024, ::allowed, ::ready)
 
@@ -41,10 +42,10 @@ object QwenAsr {
         require(!ram.lowMemory && ram.availMem >= 3L * 1024 * 1024 * 1024) { "Insufficient available RAM for Qwen3-ASR" }
         val root = prepare(context)
         coroutineContext.ensureActive()
-        val config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
+        val config = OfflineRecognizerConfig(featConfig = FeatureConfig(sampleRate = 16000, featureDim = 128), modelConfig = OfflineModelConfig(
             qwen3Asr = OfflineQwen3AsrModelConfig(convFrontend = File(root, "conv_frontend.onnx").absolutePath,
                 encoder = File(root, "encoder.int8.onnx").absolutePath, decoder = File(root, "decoder.int8.onnx").absolutePath,
-                tokenizer = File(root, "tokenizer").absolutePath, maxNewTokens = 256), numThreads = 3))
+                tokenizer = File(root, "tokenizer").absolutePath, maxNewTokens = 128), numThreads = 3))
         val recognizer = OfflineRecognizer(config = config)
         try {
             val stream = recognizer.createStream()

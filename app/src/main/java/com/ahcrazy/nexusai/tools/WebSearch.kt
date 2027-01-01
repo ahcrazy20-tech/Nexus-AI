@@ -30,7 +30,7 @@ object WebSearch {
             c.instanceFollowRedirects = false // Never forward a provider key to a redirect.
             c.connectTimeout = 15_000; c.readTimeout = 20_000
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "NexusAI-Android/0.7 (user-initiated search)")
+            c.setRequestProperty("User-Agent", "NexusAI/0.7 (https://github.com/ahcrazy20-tech/Nexus-AI; Android user search)")
             headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
             if (post != null) {
                 c.requestMethod = "POST"; c.doOutput = true

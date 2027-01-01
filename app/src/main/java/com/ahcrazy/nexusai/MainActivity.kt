@@ -23,6 +23,7 @@ import androidx.work.*
 import com.ahcrazy.nexusai.model.*
 import com.ahcrazy.nexusai.chat.*
 import com.ahcrazy.nexusai.project.ProjectWorkbench
+import com.ahcrazy.nexusai.tools.WebToolsPanel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -76,13 +77,13 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(title = { Column {
             Text("Nexus AI", fontWeight = FontWeight.Bold)
-            Text("On-device intelligence", style = MaterialTheme.typography.labelMedium)
+            Text("Local AI • optional web research", style = MaterialTheme.typography.labelMedium)
         } })
     }, bottomBar = {
         NavigationBar {
-            listOf("Chat", "Models", "Device", "Project").forEachIndexed { i, text ->
+            listOf("Chat", "Models", "Device", "Project", "Tools").forEachIndexed { i, text ->
                 NavigationBarItem(selected = screen == i, onClick = { screen = i },
-                    icon = { Text(listOf("◈", "▤", "◉", "⌘")[i]) }, label = { Text(text) })
+                    icon = { Text(listOf("◈", "▤", "◉", "⌘", "⚙")[i]) }, label = { Text(text) })
             }
         }
     }) { padding ->
@@ -116,6 +117,9 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                             Text("Awaiting verified artifact and compatibility test", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         } }
                     }
+                }
+                4 -> item {
+                    WebToolsPanel(context, busy = chat.running || chat.importing, onUse = { q -> chat.detach(); chat.draft = q; chat.webEnabled = true; chat.searchLibrary = false; screen = 0 })
                 }
                 3 -> item {
                     ProjectWorkbench(context, busy = chat.running || chat.importing, lastAnswer = chat.history.lastOrNull()?.answer,

@@ -1,0 +1,36 @@
+name: Voice model host smoke test
+on:
+  push:
+    branches: ["nexus/voice-host-smoke"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned sherpa-onnx host runtime
+        run: python -m pip install "sherpa-onnx==1.12.40"
+      - name: Verify and unpack exact public model artifacts
+        run: |
+          mkdir -p smoke-models
+          cd smoke-models
+          curl --fail --location --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ar_JO-SA_miro_V2-high.tar.bz2 -o voice.tar.bz2
+          echo '2afdb963a8e314a31362faf197ce6c25eb659d9279061616645e2452d22054de  voice.tar.bz2' | sha256sum -c -
+          curl --fail --location --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2 -o asr.tar.bz2
+          echo '393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96  asr.tar.bz2' | sha256sum -c -
+          test "$(wc -c < voice.tar.bz2)" -eq 66977293
+          test "$(wc -c < asr.tar.bz2)" -eq 878702423
+          python - <<'PY'
+          import tarfile
+          for filename in ('voice.tar.bz2', 'asr.tar.bz2'):
+              with tarfile.open(filename, 'r:bz2') as pack:
+                  pack.extractall(filter='data')
+          PY
+      - name: Actual CPU neural synthesis and Qwen3 transcription
+        run: python scripts/voice-host-smoke.py smoke-models

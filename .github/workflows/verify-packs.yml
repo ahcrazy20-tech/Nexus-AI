@@ -24,13 +24,14 @@ jobs:
           sudo apt-get install -y -qq tesseract-ocr python3-pil fonts-dejavu-core
           /usr/bin/python3 - <<'PY'
           from PIL import Image, ImageDraw, ImageFont
-          img = Image.new('RGB',(1300,260),'white')
-          draw = ImageDraw.Draw(img)
-          font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',48)
-          draw.text((30,30),'Nexus AI document 12345',font=font,fill='black')
-          draw.text((30,120),'مرحبا بكم في مصر',font=font,fill='black')
-          img.save('ocr-smoke.png')
+          font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',72)
+          for lang, text in [('eng','Nexus document 12345'),('ara','مرحبا بكم في مصر')]:
+              img = Image.new('RGB',(1300,220),'white')
+              draw = ImageDraw.Draw(img)
+              draw.text((50,50),text,font=font,fill='black',direction='rtl' if lang=='ara' else 'ltr')
+              img.save(lang+'.png')
           PY
-          tesseract ocr-smoke.png stdout --tessdata-dir "$PWD" -l eng+ara --psm 6 | tee result.txt
-          grep -F 'Nexus AI document 12345' result.txt
-          python -c "import re; text=open('result.txt').read(); assert re.search(r'[\u0600-\u06ff]',text); print('Accuracy OCR models loaded and produced English and Arabic output')"
+          tesseract eng.png stdout --tessdata-dir "$PWD" -l eng --psm 7 | tee eng.txt
+          tesseract ara.png stdout --tessdata-dir "$PWD" -l ara --psm 7 | tee ara.txt
+          grep -F 'Nexus document 12345' eng.txt
+          python -c "import re; text=open('ara.txt').read(); assert re.search(r'[\u0600-\u06ff]',text); print('Arabic model output:',text.strip())"

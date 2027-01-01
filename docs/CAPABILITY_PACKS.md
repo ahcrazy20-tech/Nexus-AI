@@ -9,3 +9,5 @@ RAM estimates are planning heuristics, not measured peaks. Only device benchmark
 Wikipedia live API response validated in the same CI run; Brave/Tavily parser tests use fixtures, live service requires user's own key.
 
 Host English OCR recognized a generated sample; Arabic host smoke returned unexpected text [run](https://github.com/ahcrazy20-tech/Nexus-AI/actions/runs/53119926075). Arabic accuracy mode remains experimental, not a validated improvement. Use fast or select individual languages and review the extracted text.
+
+Independent host Tesseract 5.5.0 with the exact SHA-256 verified Arabic pack returned blank in ordinary PSM modes but recognized `مرحبا بكم في مصر.` after whitespace cropping and raw-line mode (PSM 13). 0.7.2 retries blank page OCR using cropped light-background input in raw-line mode. This is a host sample, not proof of Android accuracy or general documents.

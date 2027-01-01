@@ -17,6 +17,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.ahcrazy.nexusai.memory.LocalMemory
 import com.ahcrazy.nexusai.voice.OfflineRecognizer
 import com.ahcrazy.nexusai.voice.OfflineSpeaker
+import com.ahcrazy.nexusai.voice.QwenAsr
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -130,6 +131,23 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { status = e.message ?: "OCR failed" }
             catch (e: LinkageError) { status = "OCR runtime unavailable on this device" }
+            finally { importing = false }
+        }
+    }
+    fun transcribeAudio(context: Context) {
+        val clip = audio ?: return
+        if (running || importing) return
+        importing = true
+        status = "Preparing local Qwen3-ASR model…"
+        viewModelScope.launch {
+            try {
+                val text = QwenAsr.transcribe(context.applicationContext, clip)
+                document = DocumentText(clip.name + " (transcript)", text, clip.clipLimited)
+                audio = null; image = null; video = null
+                status = "Transcription complete; review the text"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { status = e.message ?: "Transcription failed" }
+            catch (e: LinkageError) { status = "Speech runtime unavailable on this device" }
             finally { importing = false }
         }
     }
@@ -268,6 +286,7 @@ fun LazyListScope.chatPanel(
         }
         state.audio?.let { clip ->
             Text(clip.name + " • " + "%.1f s".format(java.util.Locale.US, clip.seconds) + if (clip.clipLimited) " • first 30 seconds only" else "")
+            TextButton(onClick = { state.transcribeAudio(context) }, enabled = !state.running && !state.importing) { Text("Transcribe with Qwen3-ASR") }
             TextButton(onClick = state::detach, enabled = !state.running && !state.importing) { Text("Remove") }
         }
         state.video?.let { clip ->

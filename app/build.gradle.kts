@@ -26,6 +26,8 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
+    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.12.40.aar"))
+    implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")

@@ -21,6 +21,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Fetch verified sherpa-onnx Android runtime
+        run: bash scripts/fetch-sherpa.sh
       - name: Verify OCR pack checksums
         run: |
           base=https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/65727574dfcd264acbb0c3e07860e4e9e9b22185

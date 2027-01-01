@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.work.*
 import com.ahcrazy.nexusai.model.*
 import com.ahcrazy.nexusai.chat.*
+import com.ahcrazy.nexusai.project.ProjectWorkbench
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -68,7 +69,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     val work = remember { WorkManager.getInstance(context) }
     val registry = remember { Registry(context) }
     val files = remember { ModelFiles(context) }
-    var models by remember { mutableStateOf(verifiedCatalog + registry.load().filterNot { m -> verifiedCatalog.any { it.id == m.id } }) }
+    var models by remember { mutableStateOf(verifiedCatalog + ocrCatalog + registry.load().filterNot { m -> (verifiedCatalog + ocrCatalog).any { it.id == m.id } }) }
     val chat: ChatState = viewModel()
     var add by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(0) }
@@ -79,9 +80,9 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
         } })
     }, bottomBar = {
         NavigationBar {
-            listOf("Chat", "Models", "Device").forEachIndexed { i, text ->
+            listOf("Chat", "Models", "Device", "Project").forEachIndexed { i, text ->
                 NavigationBarItem(selected = screen == i, onClick = { screen = i },
-                    icon = { Text(listOf("◈", "▤", "◉")[i]) }, label = { Text(text) })
+                    icon = { Text(listOf("◈", "▤", "◉", "⌘")[i]) }, label = { Text(text) })
             }
         }
     }) { padding ->
@@ -116,6 +117,10 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
                         } }
                     }
                 }
+                3 -> item {
+                    ProjectWorkbench(context, busy = chat.running || chat.importing, lastAnswer = chat.history.lastOrNull()?.answer,
+                        onAttach = { doc -> chat.chooseSaved(doc); screen = 0 })
+                }
                 else -> {
                     item { Text("Device", style = MaterialTheme.typography.headlineSmall) }
                     item {
@@ -136,7 +141,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     if (add) AddSourceDialog(onClose = { add = false }, onSave = { spec ->
         if (models.any { it.id == spec.id }) "Model ID already exists" else {
             models = models + spec
-            registry.save(models.filterNot { m -> verifiedCatalog.any { it.id == m.id } })
+            registry.save(models.filterNot { m -> (verifiedCatalog + ocrCatalog).any { it.id == m.id } })
             add = false
             null
         }

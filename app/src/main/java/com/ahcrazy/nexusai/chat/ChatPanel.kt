@@ -25,6 +25,9 @@ import com.ahcrazy.nexusai.documents.DocumentReader
 import com.ahcrazy.nexusai.documents.DocumentContext
 import com.ahcrazy.nexusai.media.LocalImage
 import com.ahcrazy.nexusai.media.LocalImageReader
+import com.ahcrazy.nexusai.media.LocalAudio
+import com.ahcrazy.nexusai.media.LocalVideo
+import com.ahcrazy.nexusai.media.LocalMediaReader
 import com.ahcrazy.nexusai.model.ModelSpec
 import com.ahcrazy.nexusai.model.ModelRouter
 import android.app.ActivityManager
@@ -74,7 +77,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) { status = e.message ?: "Save failed" }
         }
     }
-    fun chooseSaved(doc: DocumentText) { if (!running && !importing) { document = doc; image = null } }
+    fun chooseSaved(doc: DocumentText) { if (!running && !importing) { document = doc; image = null; audio = null; video = null } }
     fun deleteSaved(id: Long) {
         viewModelScope.launch {
             try { savedDocuments = withContext(Dispatchers.IO) { memory.deleteDocument(id); memory.documents() } }
@@ -85,6 +88,10 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var document by mutableStateOf<DocumentText?>(null)
         private set
     var image by mutableStateOf<LocalImage?>(null)
+        private set
+    var audio by mutableStateOf<LocalAudio?>(null)
+        private set
+    var video by mutableStateOf<LocalVideo?>(null)
         private set
     var importing by mutableStateOf(false)
         private set
@@ -102,13 +109,29 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                     document = DocumentReader.load(context.applicationContext, uri)
                     image = null
                 }
+                audio = null; video = null
                 status = "Attachment ready"
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { status = e.message ?: "Attachment failed" }
             finally { importing = false }
         }
     }
-    fun detach() { if (!running && !importing) { document = null; image = null } }
+    fun detach() { if (!running && !importing) { document = null; image = null; audio = null; video = null } }
+    fun attachMedia(context: Context, uri: Uri, isVideo: Boolean) {
+        if (running || importing) return
+        importing = true
+        status = "Decoding media locally…"
+        viewModelScope.launch {
+            try {
+                if (isVideo) { video = LocalMediaReader.video(context.applicationContext, uri); audio = null }
+                else { audio = LocalMediaReader.audio(context.applicationContext, uri); video = null }
+                document = null; image = null
+                status = "Media ready"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { status = e.message ?: "Media import failed" }
+            finally { importing = false }
+        }
+    }
 
 
     fun clear() {
@@ -126,15 +149,20 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         if (running || importing || !memoryReady || draft.isBlank()) return
         val prompt = draft.trim()
         val selectedImage = image
+        val selectedVideo = video
+        val selectedAudio = audio
         val modelPrompt = try {
-            document?.let { DocumentContext.prompt(it, prompt) } ?: prompt
+            document?.let { DocumentContext.prompt(it, prompt) }
+                ?: selectedVideo?.let { ("Analyze only these ${it.frames} sampled video stills, not the entire video or audio. " + prompt).take(6000) }
+                ?: selectedAudio?.let { ("Analyze only the attached ${"%.1f".format(java.util.Locale.US, it.seconds)} seconds of audio. " + prompt).take(6000) }
+                ?: prompt
         } catch (e: Exception) { status = e.message ?: "Question too long"; return }
         draft = ""; pendingPrompt = prompt; answer = ""; status = ""; running = true
         task = viewModelScope.launch {
             try {
                 LocalChat.generate(context.applicationContext, spec, history, modelPrompt, thinking,
                     onStatus = { message -> withContext(Dispatchers.Main) { status = message } },
-                    onText = { chunk -> withContext(Dispatchers.Main) { answer += chunk } }, imageBytes = selectedImage?.jpeg)
+                    onText = { chunk -> withContext(Dispatchers.Main) { answer += chunk } }, imageBytes = selectedImage?.jpeg ?: selectedVideo?.jpg, audioBytes = selectedAudio?.wav)
                 if (answer.isBlank()) error("Model returned no text")
                 val turn = ChatTurn(prompt, answer)
                 history = (history + turn).takeLast(100)
@@ -207,9 +235,27 @@ fun LazyListScope.chatPanel(
         val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { state.attach(context, it, true) }
         }
+        val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { state.attachMedia(context, it, false) }
+        }
+        val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { state.attachMedia(context, it, true) }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { docPicker.launch(arrayOf("*/*")) }, enabled = !state.running && !state.importing) { Text("Document") }
             OutlinedButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, enabled = !state.running && !state.importing) { Text("Image") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*", "video/*")) }, enabled = !state.running && !state.importing) { Text("Audio clip") }
+            OutlinedButton(onClick = { videoPicker.launch(arrayOf("video/*")) }, enabled = !state.running && !state.importing) { Text("Video stills") }
+        }
+        state.audio?.let { clip ->
+            Text(clip.name + " • " + "%.1f s".format(java.util.Locale.US, clip.seconds) + if (clip.clipLimited) " • first 30 seconds only" else "")
+            TextButton(onClick = state::detach, enabled = !state.running && !state.importing) { Text("Remove") }
+        }
+        state.video?.let { clip ->
+            Text(clip.name + " • ${clip.frames} sampled stills; no audio")
+            TextButton(onClick = state::detach, enabled = !state.running && !state.importing) { Text("Remove") }
         }
         state.document?.let { doc ->
             OutlinedCard(Modifier.fillMaxWidth()) {
@@ -259,7 +305,7 @@ fun LazyListScope.chatPanel(
                         val manager = context.getSystemService(ActivityManager::class.java)
                         val ram = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
                         if (ram.lowMemory) null else ModelRouter.choose(models, ram.availMem, state.thinking,
-                            state.image != null || state.document != null)
+                            state.image != null || state.document != null || state.video != null || state.audio != null)
                     } else models.find { it.id == state.selected }
                     if (chosen == null) state.voiceStatus("No installed model fits current available memory")
                     else state.send(context, chosen)

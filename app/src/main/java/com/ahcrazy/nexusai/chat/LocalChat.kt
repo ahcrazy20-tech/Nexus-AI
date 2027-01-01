@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import com.ahcrazy.nexusai.model.ModelFiles
 import com.ahcrazy.nexusai.model.ModelSpec
+import com.ahcrazy.nexusai.model.ModelRouter
 import com.ahcrazy.nexusai.model.sha256
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Conversation
@@ -41,7 +42,7 @@ object LocalChat {
             require(model.isFile && model.length() == spec.bytes) { "Download the model first" }
             val am = context.getSystemService(ActivityManager::class.java)
             val mem = ActivityManager.MemoryInfo().also(am::getMemoryInfo)
-            require(!mem.lowMemory && mem.availMem >= spec.bytes + (if (imageBytes == null) 1536L else 2048L) * 1024 * 1024) {
+            require(!mem.lowMemory && mem.availMem >= ModelRouter.requiredRam(spec, imageBytes != null)) {
                 "Not enough available RAM. Close other apps or use a smaller model."
             }
             onStatus("Checking model integrity…")

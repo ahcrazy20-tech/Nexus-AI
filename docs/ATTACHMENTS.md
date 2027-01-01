@@ -4,3 +4,8 @@
 - Document retrieval uses lexical search with Arabic normalization and two local excerpts. It is an initial RAG-style component, not a complete semantic index.
 - Images are decoded locally and resized to 1280 pixels maximum. Gemma image inference is experimental and not deterministic OCR. Images are not included in historical turns or retained on disk.
 - Test gate: unit fixture tests for Arabic DOCX, Excel sheet/cell values, malicious XML and retriever; Android inference on real Gemma weights still pending.
+
+## Memory and voice
+Local SQLite stores up to 100 chat turns and 30 opt-in saved documents. Users can clear conversation history, select a stored document, and delete it. No cloud sync. Voice input uses Android's on-device recognizer (API 31+, installed language required), never a network recognizer fallback. Playback selects only installed non-network TTS voices; Arabic availability and quality depend on device voices. A dedicated neural ASR/TTS runtime remains a separate milestone.
+
+Smart model selection chooses the smallest eligible installed artifact for simple chat and the largest eligible artifact for reasoning or attachments, using conservative available-RAM bounds. Manual selection remains available. This is not a benchmark-based ranking.

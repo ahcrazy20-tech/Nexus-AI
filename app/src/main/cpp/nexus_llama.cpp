@@ -1,5 +1,6 @@
 #include <jni.h>
 #include "llama.h"
+#include "ggml-backend.h"
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -38,7 +39,11 @@ Java_com_ahcrazy_nexusai_chat_GgufNative_generateNative(
         std::vector<llama_chat_message> chat;
         for (int i = 0; i < n; ++i) chat.push_back({role_strings[i].c_str(), messages[i].c_str()});
         auto mp = llama_model_default_params();
-        mp.n_gpu_layers = 0;
+        ggml_backend_dev_t device = ggml_backend_dev_by_name("GPUOpenCL");
+        require(device != nullptr, "OpenCL GPU not available to Nexus AI on this device");
+        ggml_backend_dev_t devices[] = {device, nullptr};
+        mp.devices = devices;
+        mp.n_gpu_layers = -1;
         std::unique_ptr<llama_model, decltype(&llama_model_free)> model(llama_model_load_from_file(filename.c_str(), mp), llama_model_free);
         require(model != nullptr, "GGUF model could not be loaded");
         const auto * vocab = llama_model_get_vocab(model.get());

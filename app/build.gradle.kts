@@ -9,14 +9,15 @@ android {
     ndkVersion = "28.2.13676358"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     defaultConfig {
-        applicationId = "com.ahcrazy.nexusai"
+        applicationId = "com.ahcrazy.nexusai.opencllab"
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a") }
         versionCode = 5
-        versionName = "0.5.0"
+        versionName = "0.5.0-opencl-lab"
     }
+    packaging { jniLibs.excludes += "**/libOpenCL.so" }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

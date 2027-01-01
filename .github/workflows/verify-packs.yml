@@ -18,3 +18,19 @@ jobs:
         run: |
           curl --fail --location --retry 2 --user-agent 'NexusAI/0.7 (https://github.com/ahcrazy20-tech/Nexus-AI; Android user search)' --get 'https://en.wikipedia.org/w/api.php' --data-urlencode 'action=query' --data-urlencode 'generator=search' --data-urlencode 'gsrsearch=Egypt' --data-urlencode 'gsrlimit=3' --data-urlencode 'prop=extracts|info' --data-urlencode 'exintro=1' --data-urlencode 'explaintext=1' --data-urlencode 'inprop=url' --data-urlencode 'format=json' --data-urlencode 'formatversion=2' -o wiki.json
           python -c "import json; p=json.load(open('wiki.json'))['query']['pages']; assert any(x.get('extract') and x.get('fullurl') for x in p); print('Wikipedia live response:',len(p),'pages')"
+      - name: Host OCR inference using exact accuracy packs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr python3-pil fonts-dejavu-core
+          /usr/bin/python3 - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          img = Image.new('RGB',(1300,260),'white')
+          draw = ImageDraw.Draw(img)
+          font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',48)
+          draw.text((30,30),'Nexus AI document 12345',font=font,fill='black')
+          draw.text((30,120),'مرحبا بكم في مصر',font=font,fill='black')
+          img.save('ocr-smoke.png')
+          PY
+          tesseract ocr-smoke.png stdout --tessdata-dir "$PWD" -l eng+ara --psm 6 | tee result.txt
+          grep -F 'Nexus AI document 12345' result.txt
+          python -c "import re; text=open('result.txt').read(); assert re.search(r'[\u0600-\u06ff]',text); print('Accuracy OCR models loaded and produced English and Arabic output')"

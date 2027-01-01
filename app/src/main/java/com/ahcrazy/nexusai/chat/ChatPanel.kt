@@ -24,6 +24,7 @@ import com.ahcrazy.nexusai.documents.DocumentText
 import com.ahcrazy.nexusai.documents.DocumentReader
 import com.ahcrazy.nexusai.documents.DocumentContext
 import com.ahcrazy.nexusai.media.LocalImage
+import com.ahcrazy.nexusai.media.LocalOcr
 import com.ahcrazy.nexusai.media.LocalImageReader
 import com.ahcrazy.nexusai.model.ModelSpec
 import com.ahcrazy.nexusai.model.ModelRouter
@@ -105,6 +106,22 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                 status = "Attachment ready"
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { status = e.message ?: "Attachment failed" }
+            finally { importing = false }
+        }
+    }
+    fun ocr(context: Context) {
+        val source = image ?: return
+        if (running || importing) return
+        importing = true
+        status = "Recognizing text on device…"
+        viewModelScope.launch {
+            try {
+                document = LocalOcr.extract(context.applicationContext, source)
+                image = null
+                status = "OCR complete; review extracted text"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { status = e.message ?: "OCR failed" }
+            catch (e: LinkageError) { status = "OCR runtime unavailable on this device" }
             finally { importing = false }
         }
     }
@@ -225,7 +242,8 @@ fun LazyListScope.chatPanel(
             }
         }
         state.image?.let { img ->
-            Text(img.name + " • AI image analysis (not exact OCR)")
+            Text(img.name + " • AI image analysis or OCR")
+            TextButton(onClick = { state.ocr(context) }, enabled = !state.running && !state.importing) { Text("Extract Arabic / English text") }
             TextButton(onClick = state::detach, enabled = !state.running && !state.importing) { Text("Remove") }
         }
         if (state.savedDocuments.isNotEmpty()) {

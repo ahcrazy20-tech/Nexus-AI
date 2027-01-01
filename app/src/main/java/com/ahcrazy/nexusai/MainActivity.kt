@@ -68,7 +68,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     val work = remember { WorkManager.getInstance(context) }
     val registry = remember { Registry(context) }
     val files = remember { ModelFiles(context) }
-    var models by remember { mutableStateOf(verifiedCatalog + registry.load().filterNot { m -> verifiedCatalog.any { it.id == m.id } }) }
+    var models by remember { mutableStateOf(verifiedCatalog + ocrCatalog + registry.load().filterNot { m -> (verifiedCatalog + ocrCatalog).any { it.id == m.id } }) }
     val chat: ChatState = viewModel()
     var add by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf(0) }
@@ -136,7 +136,7 @@ private fun NexusHome(context: Context, askNotifications: () -> Unit) {
     if (add) AddSourceDialog(onClose = { add = false }, onSave = { spec ->
         if (models.any { it.id == spec.id }) "Model ID already exists" else {
             models = models + spec
-            registry.save(models.filterNot { m -> verifiedCatalog.any { it.id == m.id } })
+            registry.save(models.filterNot { m -> (verifiedCatalog + ocrCatalog).any { it.id == m.id } })
             add = false
             null
         }

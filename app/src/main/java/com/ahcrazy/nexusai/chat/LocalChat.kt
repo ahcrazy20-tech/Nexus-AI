@@ -63,10 +63,10 @@ object LocalChat {
             coroutineContext.ensureActive()
             onStatus("Loading local AI…")
             if (gguf) {
-                onStatus("Generating with local llama.cpp (CPU)…")
+                onStatus("Generating with experimental Adreno OpenCL…")
                 val native = GgufNative.generate(model.absolutePath, boundedHistory(history), prompt, chosenThreads, measuredText)
                 coroutineContext.ensureActive()
-                if (outputChars > 0) runCatching { perf.save(PerformanceRecord(spec.name, "llama.cpp CPU", chosenThreads, android.os.SystemClock.elapsedRealtime() - started, firstTextMs, outputChars, mem.availMem, native)) }
+                if (outputChars > 0) runCatching { perf.save(PerformanceRecord(spec.name, "llama.cpp OpenCL lab", chosenThreads, android.os.SystemClock.elapsedRealtime() - started, firstTextMs, outputChars, mem.availMem, native)) }
                 return@withContext
             }
             val engine = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(),

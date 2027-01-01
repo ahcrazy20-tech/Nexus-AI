@@ -17,6 +17,12 @@ set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
+set(GGML_OPENCL ON CACHE BOOL "" FORCE)
+set(GGML_OPENCL_EMBED_KERNELS ON CACHE BOOL "" FORCE)
+set(GGML_OPENCL_USE_ADRENO_KERNELS ON CACHE BOOL "" FORCE)
+# Link-time stub only; Android resolves the vendor-provided library at runtime.
+set(OpenCL_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../vendor/opencl/include" CACHE PATH "" FORCE)
+set(OpenCL_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/../../../vendor/opencl/libOpenCL.so" CACHE FILEPATH "" FORCE)
 FetchContent_Declare(llama_src
     URL https://github.com/ggml-org/llama.cpp/archive/2836c22f36f803f83b7bf6804f52f3d8ace96562.tar.gz)
 FetchContent_MakeAvailable(llama_src)
